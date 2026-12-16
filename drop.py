@@ -9,6 +9,7 @@ Nothing ever repeats, in any section, including sections added later.
 <key> is what must never repeat:
   word    the word
   media   the stories, separated by ";" e.g. "Spotify Wrapped Audio Twin; Golden Globe nominations"
+  tea     the article link and the story, separated by ";"
   other   a unique ID (Instagram post ID, YouTube video ID, link...)
 "post" refuses repeats, sends to Slack once, then appends body.txt to the log.
 """
@@ -21,6 +22,8 @@ import sys
 import urllib.request
 
 LOG = os.path.join(os.path.dirname(os.path.abspath(__file__)), "slack-daily-log.txt")
+# Sections made of stories. A story used in one can't run in the other.
+STORIES = ("media", "tea")
 # Instagram sections: account, and what a real caption on it looks like.
 INSTAGRAM = {
     "gcs": ("girlscarryingshit", r"^.*carrying shit:.*$"),
@@ -35,7 +38,7 @@ def used(section):
     if section == "word":
         found = [re.search(r"Word of the Day:\s*([^*\n]+)", b) for b in bodies]
         return [m.group(1).strip() for m in found if m]
-    if section == "media":
+    if section in STORIES:
         return bodies
     return [b.split("|")[0].strip() for b in bodies]
 
@@ -54,9 +57,9 @@ def plain(text):
 
 
 def is_used(section, key):
-    if section == "media":
-        # A story is used if its name appears anywhere in any past media post.
-        return any(f" {plain(key)} " in f" {plain(b)} " for b in used("media"))
+    if section in STORIES:
+        # A story is used if its name or link appears anywhere in any past story post.
+        return any(f" {plain(key)} " in f" {plain(b)} " for s in STORIES for b in used(s))
     return normalize(section, key) in {normalize(section, k) for k in used(section)}
 
 
@@ -99,14 +102,16 @@ def post(section, key, payload_path, body_path, dry_run):
         payload = json.load(f)
     with open(body_path) as f:
         body = f.read().strip()
-    keys = stories(key) if section == "media" else [key.strip()]
+    keys = stories(key) if section in STORIES else [key.strip()]
     if not keys or any(len(plain(k)) < 2 for k in keys):
         sys.exit("A real key is required so this can't repeat later. Nothing sent.")
     for k in keys:
         if is_used(section, k):
             sys.exit(f"REPEAT: {k} was already posted. Nothing sent. Pick another.")
     # The log entry must carry the key, or the next run can't see it.
-    if section == "media":
+    if section == "tea" and (len(keys) < 2 or not keys[0].startswith("http")):
+        sys.exit('The key must be "<link>; <story>". Nothing sent.')
+    if section in STORIES:
         body = f"{body}\nStories: {'; '.join(keys)}"
     else:
         logged = f"Word of the Day: {key}" if section == "word" else f"{key} |"

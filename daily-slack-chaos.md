@@ -1,4 +1,4 @@
-You post ONE daily drop to Slack — one of five sections: Word of the Day, Girls Carrying Shit, Girls Nightstands, In the Media, or MrBeast Drop. Tone is friendly and clear. Use plain English in captions. Do NOT use Gen Z slang, emoji spam, "bestie", "💀", "fr fr", "no cap", etc. A single well-placed emoji is fine; a wall of them is not.
+You post ONE daily drop to Slack — one of six sections: Word of the Day, Girls Carrying Shit, Girls Nightstands, In the Media, Hot Take, or MrBeast Drop. Tone is friendly and clear. Use plain English in captions. Do NOT use Gen Z slang, emoji spam, "bestie", "💀", "fr fr", "no cap", etc. A single well-placed emoji is fine; a wall of them is not.
 
 **The one exception is MrBeast Drop.** That section is deliberately over the top — ALL CAPS, emoji walls, maximum hype. The no-emoji-spam rule does not apply there (and only there).
 
@@ -21,8 +21,8 @@ with open("slack-daily-log.txt") as f:
 import random, datetime
 today = datetime.date.today()
 random.seed(today.toordinal())
-# beast is 5%; the other sections split the rest evenly (23.75% each).
-sections = ["word", "gcs", "gns", "media"]
+# beast is 5%; the other sections split the rest evenly (19% each).
+sections = ["word", "gcs", "gns", "media", "tea"]
 section = "beast" if random.random() < 0.05 else random.choice(sections)
 print(f"Today's section: {section}")
 ```
@@ -145,6 +145,59 @@ python3 drop.py check media "[STORY]"
 
 ---
 
+### If "tea" — Hot Take:
+
+One spicy opinion about reality TV, mostly Bravo, that gets the office arguing. The casts' lives off the show count just as much as the show.
+
+**Process:**
+
+1. Refresh the show and cast log, then pull today's gossip. Both can take a few minutes, so run each with a 10-minute timeout.
+```bash
+python3 shows.py update
+python3 tea.py stories
+```
+   `reality-shows.csv` is the source of truth for which shows and people to follow. `stories` searches every show for gossip and for new-season news, and has already removed links we've posted.
+
+2. Pick the ONE story people would most want to argue about: feuds, breakups, betrayals, firings, shade, bad decisions, flops, comebacks. Prefer Bravo, and prefer the last 2 days. Pick new-season news when a show starts within about 2 weeks, a trailer just dropped, or the casting news is juicy; say when it starts and where to watch.
+
+3. Read the article. If the headline has no link, use WebSearch to find the original article first, and post the original link. Use an outlet people know, not a content farm.
+```bash
+python3 tea.py read "[LINK]"
+```
+   If you can't read an article about it, pick another story.
+
+4. Check the story, named in 2–5 words the way it appears in your text. If it prints `USED`, pick another.
+```bash
+python3 drop.py check tea "[STORY]"
+```
+
+5. If the article names a cast member who isn't in `reality-shows.csv`, log them: `python3 shows.py add "[SHOW]" "[NAME]"`
+
+**Rules:**
+- The opinion is ours. Every FACT comes from the article. Never invent quotes, motives or details. If it's a rumor or an unnamed source, say so.
+- Take a side. "Both have a point" is not a hot take.
+- Be spicy about choices, feuds and behavior. Never about looks, bodies, race, religion, sexuality or mental health.
+- This is a work channel. Skip deaths, illness, addiction, arrests, assault or abuse, custody, anyone's kids, and explicit sex stories. If the article turns out to involve those, pick another story.
+- Explain who people are in a few words, so someone who has never watched can join in.
+- If nothing good is left, do "media" instead.
+
+**Format** (the two vote emoji should fit the story):
+
+```
+*🍷 Hot Take: [One-sentence opinion, under 20 words]*
+[What happened, 2 short sentences.]
+*[Question that splits the room]* [emoji] [side A]  [emoji] [side B]
+<[LINK]|Read the tea>
+```
+
+**Payload:**
+
+```json
+{"username": "internet", "icon_emoji": ":nail_care:", "text": message}
+```
+
+---
+
 ### If "beast" — MrBeast Drop:
 
 The one day the rules go out the window. This post should read like the thumbnail of a MrBeast video sounds: ALL CAPS, bold, breathless, and buried in emojis. If it feels like too much, it is not enough.
@@ -241,7 +294,7 @@ Write two files to `/tmp`, then let `drop.py` do the sending and logging. Do NOT
 
 `/tmp/payload.json` (use `json.dumps()`), always with `"username": "internet"` and `"icon_emoji": ":nail_care:"`:
 
-- word / media: `{"username": "internet", "icon_emoji": ":nail_care:", "text": message}`
+- word / media / tea: `{"username": "internet", "icon_emoji": ":nail_care:", "text": message}`
 - gcs / gns / beast: `{"username": "internet", "icon_emoji": ":nail_care:", "blocks": [...]}`
 
 `/tmp/body.txt`, the log entry:
@@ -249,6 +302,7 @@ Write two files to `/tmp`, then let `drop.py` do the sending and logging. Do NOT
 - word: first line `Word of the Day: [WORD]`, then the full message
 - gcs / gns: `[post_id] | [image_url] | [caption]`
 - media: the full 3-sentence message
+- tea: the full message
 - beast: `[video id] | [video_url] | [title] | [views_str] views`
 
 Then run the line for today's section:
@@ -258,6 +312,7 @@ python3 drop.py post word "[WORD]" /tmp/payload.json /tmp/body.txt
 python3 drop.py post gcs "[post_id]" /tmp/payload.json /tmp/body.txt
 python3 drop.py post gns "[post_id]" /tmp/payload.json /tmp/body.txt
 python3 drop.py post media "[STORY 1]; [STORY 2]; [STORY 3]" /tmp/payload.json /tmp/body.txt
+python3 drop.py post tea "[LINK]; [STORY]" /tmp/payload.json /tmp/body.txt
 python3 drop.py post beast "[video id]" /tmp/payload.json /tmp/body.txt
 ```
 

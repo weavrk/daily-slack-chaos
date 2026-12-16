@@ -13,7 +13,7 @@ on:
         required: false
         default: ""
         type: choice
-        options: ["", "word", "gcs", "gns", "media", "beast"]
+        options: ["", "word", "gcs", "gns", "media", "tea", "beast"]
 
 permissions:
   contents: write   # needed to commit the dedup log back to the repo
@@ -40,7 +40,7 @@ jobs:
         with:
           anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
           claude_args: |
-            --max-turns 30
+            --max-turns 45
             --model sonnet
             --allowedTools WebSearch,Bash,Read,Write
           prompt: |
@@ -51,7 +51,7 @@ jobs:
             - Send and log ONLY through `python3 drop.py post ...`. It reads
               SLACK_WEBHOOK_URL from the environment. Do NOT print the URL.
             - Section override: if the environment variable FORCE_SECTION is set
-              to a non-empty value (`word`, `gcs`, `gns`, `media`, or `beast`), SKIP the date-based
+              to a non-empty value (`word`, `gcs`, `gns`, `media`, `tea`, or `beast`), SKIP the date-based
               random pick in Step 1 and use that section directly. If FORCE_SECTION
               is empty or unset, do the normal random pick. (For `gcs`, `gns` and `beast`,
               the doc's own fallback to `word` on fetch failure still applies.)
@@ -66,7 +66,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          git add slack-daily-log.txt 2>/dev/null || true
+          git add slack-daily-log.txt reality-shows.csv 2>/dev/null || true
           if git diff --cached --quiet; then
             echo "No log change to commit."
             exit 0
