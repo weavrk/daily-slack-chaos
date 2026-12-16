@@ -1,0 +1,118 @@
+"""Checks, posts and logs the daily drop. slack-daily-log.txt is the only history.
+
+  python3 drop.py used word|gcs                 list everything already posted
+  python3 drop.py check word|gcs "<key>"        exit 1 if it was ever posted
+  python3 drop.py gcs                           find the newest unposted GCS photo
+  python3 drop.py post <section> "<key>" payload.json body.txt [--dry-run]
+
+<key> is the word for "word", the Instagram post ID for "gcs", and "-" otherwise.
+"post" refuses repeats, sends to Slack once, then appends body.txt to the log.
+"""
+import datetime
+import html
+import json
+import os
+import re
+import sys
+import urllib.request
+
+LOG = os.path.join(os.path.dirname(os.path.abspath(__file__)), "slack-daily-log.txt")
+ENTRY = re.compile(r"^--- \[[\d-]+\] \((\w+)\) ---\n(.*?)(?=^--- \[|\Z)", re.M | re.S)
+
+
+def used(section):
+    with open(LOG) as f:
+        bodies = [body for s, body in ENTRY.findall(f.read()) if s == section]
+    if section == "word":
+        found = [re.search(r"Word of the Day:\s*([^*\n]+)", b) for b in bodies]
+        return [m.group(1).strip() for m in found if m]
+    return [b.split("|")[0].strip() for b in bodies]
+
+
+def normalize(section, key):
+    if section != "word":
+        return key.strip()
+    # "Locked in" == "locking in", "Job-hugging" == "job hugging"
+    words = re.findall(r"[a-z0-9]+", key.lower().replace("'", "").replace("’", ""))
+    stems = [re.sub(r"(ing|ed|es|s|e)$", "", w) if len(w) > 4 else w for w in words]
+    return "".join(re.sub(r"([a-z])\1$", r"\1", s) for s in stems)  # rotting -> rot
+
+
+def is_used(section, key):
+    return normalize(section, key) in {normalize(section, k) for k in used(section)}
+
+
+def fetch(url):
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+    with urllib.request.urlopen(req, timeout=15) as r:
+        return r.read().decode(errors="ignore")
+
+
+def find_gcs():
+    """Newest post on @girlscarryingshit that isn't in the log, straight from Instagram."""
+    page = fetch("https://www.instagram.com/girlscarryingshit/embed/")
+    ids = dict.fromkeys(re.findall(r"(?:shortcode\W{1,8}|/(?:p|reel)\\*/)([A-Za-z0-9_-]{11})", page))
+    for post_id in ids:
+        if is_used("gcs", post_id):
+            continue
+        page = fetch(f"https://www.instagram.com/p/{post_id}/embed/captioned/")
+        image = re.search(r'https://[^"]+t51\.82787[^"]+\.jpg[^"]*', page)
+        block = re.search(r'<div class="Caption">(.*?)<div class="CaptionComments"', page, re.S)
+        text = html.unescape(re.sub(r"<[^>]+>", "\n", block.group(1))) if block else ""
+        # Extra carousel slides have no caption, so this also skips those.
+        caption = re.search(r"^.*carrying shit:.*$", text, re.M)
+        if image and caption:
+            return {
+                "post_id": post_id,
+                "image_url": html.unescape(image.group(0)),
+                "caption": caption.group(0).strip(),
+            }
+    return None
+
+
+def post(section, key, payload_path, body_path, dry_run):
+    with open(payload_path) as f:
+        payload = json.load(f)
+    with open(body_path) as f:
+        body = f.read().strip()
+    if section in ("word", "gcs"):
+        if is_used(section, key):
+            sys.exit(f"REPEAT: {key} was already posted. Nothing sent. Pick another.")
+        # The log entry must carry the key, or the next run can't see it.
+        logged = f"Word of the Day: {key}" if section == "word" else f"{key} |"
+        if not body.startswith(logged):
+            sys.exit(f'body.txt must start with "{logged}". Nothing sent.')
+        if section == "word" and f"Word of the Day: {key}*" not in payload.get("text", ""):
+            sys.exit("The word in payload.json does not match the key. Nothing sent.")
+    if dry_run:
+        print("DRY RUN: checks passed, nothing sent or logged.")
+        return
+    req = urllib.request.Request(
+        os.environ["SLACK_WEBHOOK_URL"],
+        data=json.dumps(payload).encode(),
+        headers={"Content-Type": "application/json"},
+    )
+    with urllib.request.urlopen(req, timeout=15) as r:
+        print(f"Slack HTTP status: {r.status}")
+    with open(LOG, "a") as f:
+        f.write(f"--- [{datetime.date.today().isoformat()}] ({section}) ---\n{body}\n\n")
+    print("Logged.")
+
+
+if __name__ == "__main__":
+    args = [a for a in sys.argv[1:] if a != "--dry-run"]
+    if len(args) == 2 and args[0] == "used":
+        print("\n".join(used(args[1])))
+    elif args == ["gcs"]:
+        found = find_gcs()
+        if not found:
+            sys.exit("No unposted GCS photo found.")
+        print(json.dumps(found, indent=2, ensure_ascii=False))
+    elif len(args) == 3 and args[0] == "check":
+        if is_used(args[1], args[2]):
+            sys.exit(f"USED: {args[2]}")
+        print(f"OK: {args[2]}")
+    elif len(args) == 5 and args[0] == "post":
+        post(*args[1:], dry_run="--dry-run" in sys.argv)
+    else:
+        sys.exit(__doc__)

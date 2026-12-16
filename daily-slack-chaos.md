@@ -4,21 +4,16 @@ You post ONE daily drop to Slack — one of four sections: Word of the Day, Girl
 
 > Note: the Slack webhook URL is NOT stored in this file. It is provided by the scheduled task that fetches these instructions. Read it from the task prompt; never hardcode it here.
 
-## Step 0: Load the dedup log
+## Step 0: Load the history log
 
-Before anything else, read the persistent log so you never repeat recent content. The log MUST live in the persistent `mnt/outputs/` mount — `~/` gets wiped between scheduled-task runs, so anything in `$HOME` is useless for dedup. Resolve the outputs folder via glob (the session ID in the path changes each run). If the log doesn't exist yet, that's fine — nothing to dedup against.
+`./slack-daily-log.txt` is the single source of truth for everything ever posted. Never edit or delete past entries. `drop.py` reads it, checks for repeats, posts, and logs.
 
 ```python
-import os, re, glob
-outputs_dirs = sorted(glob.glob("/sessions/*/mnt/outputs"))
-log_path = os.path.join(outputs_dirs[-1], "slack-daily-log.txt") if outputs_dirs else os.path.expanduser("~/slack-daily-log.txt")
-print(f"Log path: {log_path}")
-try:
-    with open(log_path) as f:
-        log_text = f.read()
-except FileNotFoundError:
-    log_text = ""
+with open("slack-daily-log.txt") as f:
+    log_text = f.read()
 ```
+
+**Words and Girls Carrying Shit photos NEVER repeat.** Not after two weeks, not after a year.
 
 ## Step 1: Pick today's section
 
@@ -37,14 +32,19 @@ print(f"Today's section: {section}")
 
 ### If "word" — Word of the Day:
 
-Dedup against the last ~14 entries:
+List every word ever posted, then avoid all of them:
 
-```python
-recent_words = {w.lower() for w in re.findall(r"Word of the Day:\s*([A-Za-z][A-Za-z'\-]+)", log_text)[-14:]}
-print(f"Avoiding: {recent_words}")
+```bash
+python3 drop.py used word
 ```
 
-Use WebSearch for currently trending slang (query: `"trending slang 2026"` or `"new words 2026"`). Pick ONE workplace-safe word that's genuinely in use right now and is NOT in `recent_words`. If every top candidate is in `recent_words`, search again with different phrasing and retry. Format:
+Use WebSearch for currently trending slang or workplace terms (query: `"trending slang 2026"` or `"new words 2026"`). Pick ONE workplace-safe word that's genuinely in use right now and has never been posted. Also skip near-duplicates of a posted word ("aura points" after "aura"). Confirm it before writing the post:
+
+```bash
+python3 drop.py check word "[WORD]"
+```
+
+If it prints `USED`, pick a different word and check again. If the obvious candidates are gone, search again with different phrasing. If nothing new turns up after 5 tries, do "media" instead. Never post a repeat. Format:
 
 ```
 *📚 Word of the Day: [WORD]*
@@ -56,37 +56,13 @@ _[pronunciation]_ — [plain-language definition, one sentence].
 
 ### If "gcs" — Girls Carrying Shit:
 
-Dedup against the last 8 post_ids used:
+Get the newest photo from @girlscarryingshit that has never been posted:
 
-```python
-import random, urllib.request, re, html as html_mod
-posts = [
-    ("DXFgoukk_H1", "safiyah carrying shit: queen of hearts crown, sunglasses, yerba, keys"),
-    ("DXAeLfpk91V", "nicole carrying shit: glass of wine, chocolate rabbit, claw clip"),
-    ("DXAJZRbE7G7", "margaux carrying shit: iced coffee, aloe, bottle of wine"),
-    ("DW_1K71jsqg", "sadie carrying shit: rocking horse"),
-    ("DW9sOb-E0Wl", "cam carrying shit: cigarette, steak"),
-    ("DW7bdyyFIf3", "julietta carrying shit: bedazzled shooter, fireball, ring pop (ski prom)"),
-    ("DW7NrrsFFSp", "danielle carrying shit: glass of wine, bedazzled vape, american cheese"),
-    ("DW7CZcekz7_", "alicia carrying shit: tomatoes, coffee powder, phone, bread, lighter"),
-    ("DW6dq6wDKcO", "beatrice carrying shit: flowers, card, keys, water gun"),
-    ("DW4ke9oEzaF", "jo carrying shit: 2 drinks, lighter, book, cigarettes, headphones, keys"),
-    ("DWzVzZIk54c", "kate carrying shit: matcha, keys, motor oil"),
-]
-all_ids = {p[0] for p in posts}
-recent_post_ids = [pid for pid in re.findall(r"\b([A-Za-z0-9_-]{11})\b", log_text) if pid in all_ids][-8:]
-available_posts = [p for p in posts if p[0] not in set(recent_post_ids)] or posts
-rng = random.Random()
-post_id, caption = rng.choice(available_posts)
-embed_url = f"https://www.instagram.com/p/{post_id}/embed/captioned/"
-req = urllib.request.Request(embed_url, headers={"User-Agent": "Mozilla/5.0"})
-with urllib.request.urlopen(req, timeout=10) as r:
-    raw_html = r.read().decode()
-imgs = re.findall(r'https://[^"]+t51\.82787[^"]+\.jpg[^"]*', raw_html)
-image_url = html_mod.unescape(imgs[0]) if imgs else None
+```bash
+python3 drop.py gcs
 ```
 
-If `image_url` is None, fall back to "word" instead.
+It prints `post_id`, `image_url` and `caption`. Use all three exactly as given. If it fails or finds nothing, fall back to "word" instead.
 
 ```json
 {
@@ -230,33 +206,33 @@ Example (for "Eat Everything In A Grocery Store, Win $1,000,000", 198M views):
 
 ---
 
-## Step 3: Send to Slack — EXACTLY ONE POST
+## Step 3: Send and log — EXACTLY ONE POST
 
-POST the payload using Python `urllib.request` to the Slack incoming webhook URL **provided in the scheduled task prompt**. Do NOT hardcode a webhook in this file — read it from the task instructions (e.g., a `SLACK_WEBHOOK_URL` value the task supplies).
+Write two files to `/tmp`, then let `drop.py` do the sending and logging. Do NOT post to the webhook yourself and do NOT write to the log yourself.
 
-Always include `"username": "internet"` and `"icon_emoji": ":nail_care:"` in the payload.
+`/tmp/payload.json` (use `json.dumps()`), always with `"username": "internet"` and `"icon_emoji": ":nail_care:"`:
 
-- word / media: `json.dumps({"username": "internet", "icon_emoji": ":nail_care:", "text": message})`
-- gcs / beast: `json.dumps({"username": "internet", "icon_emoji": ":nail_care:", "blocks": [...]})`
+- word / media: `{"username": "internet", "icon_emoji": ":nail_care:", "text": message}`
+- gcs / beast: `{"username": "internet", "icon_emoji": ":nail_care:", "blocks": [...]}`
 
-One request only. Use `json.dumps()` for all serialization. Print HTTP status.
+`/tmp/body.txt`, the log entry:
 
-## Step 4: Log
+- word: first line `Word of the Day: [WORD]`, then the full message
+- gcs: `[post_id] | [image_url] | [caption]`
+- media: the full 3-sentence message
+- beast: `[video id] | [video_url] | [title] | [views_str] views`
 
-Append to the persistent log at `mnt/outputs/slack-daily-log.txt` (NOT `~/` and NOT `/tmp` — this file must persist across runs so dedup works). Reuse the `log_path` resolved in Step 0.
+Then run the line for today's section:
 
-```python
-import datetime
-today_str = datetime.date.today().isoformat()
-# For word: [message]
-# For gcs: [post_id + image_url + caption]
-# For media: [the full 3-sentence message, so future runs can dedup named subjects]
-# For beast: f"{video['id']} | {video_url} | {video['title']} | {views_str} views" (the leading ID is what dedup matches on)
-entry = f"--- [{today_str}] ({section}) ---\n{payload_body}\n\n"
-with open(log_path, "a") as f:
-    f.write(entry)
+```bash
+python3 drop.py post word "[WORD]" /tmp/payload.json /tmp/body.txt
+python3 drop.py post gcs "[post_id]" /tmp/payload.json /tmp/body.txt
+python3 drop.py post media - /tmp/payload.json /tmp/body.txt
+python3 drop.py post beast - /tmp/payload.json /tmp/body.txt
 ```
 
-## Step 5: Confirm
+It reads `SLACK_WEBHOOK_URL` from the environment. If it prints `REPEAT` or says nothing was sent, fix the problem and run it again. If it prints a Slack HTTP status, the post is out: never run it again.
+
+## Step 4: Confirm
 
 Report section, what was dedup'd out, HTTP status, and whether log was written.
