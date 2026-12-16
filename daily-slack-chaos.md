@@ -13,7 +13,7 @@ with open("slack-daily-log.txt") as f:
     log_text = f.read()
 ```
 
-**Words and Girls Carrying Shit photos NEVER repeat.** Not after two weeks, not after a year.
+**Nothing EVER repeats, in any section.** Not after two weeks, not after a year. Any section added later follows the same rule: give each post a unique key, log it first on the line (`[key] | ...`), and send it through `drop.py post`.
 
 ## Step 1: Pick today's section
 
@@ -83,10 +83,9 @@ A 3-sentence Morning Brew-style cultural roundup. Sharp, observational, punchy, 
 
 **Process:**
 
-1. Collect the last ~14 media entries to avoid repeating topics:
-```python
-   recent_media = re.findall(r"\(media\) ---\n(.+?)\n\n", log_text, re.DOTALL)[-14:]
-   print(f"Recent media topics: {recent_media}")
+1. Read the recent posts so you know what has been covered:
+```bash
+python3 drop.py used media | tail -60
 ```
 
 2. Use WebSearch (multiple queries) to find what's actually happening RIGHT NOW. Run at least two of:
@@ -95,7 +94,11 @@ A 3-sentence Morning Brew-style cultural roundup. Sharp, observational, punchy, 
    - `"morning brew daily headlines this week"`
    - `"viral tiktok trends this week 2026"`
 
-3. Pick 3–5 distinct trending threads across pop culture, internet trends, music/film, and notable cultural moments. Skim `recent_media` and AVOID repeating any specific named subject (artist, show, event, trend phrase) that appeared in the last ~7 entries. If a candidate topic appears in recent_media, swap it.
+3. Pick 3–5 distinct trending threads across pop culture, internet trends, music/film, and notable cultural moments. Never reuse a story that has already run. A person or brand can come back only with genuinely different news. Name each story in 2–5 words, the way it will appear in your text ("Spotify Wrapped Audio Twin", not "Spotify"), and check each one against the full history:
+```bash
+python3 drop.py check media "[STORY]"
+```
+   If it prints `USED`, swap that story for another.
 
 4. Write EXACTLY 3 sentences in Morning Brew voice:
    - Witty, observational, conversational — like a smart friend explaining the week
@@ -122,7 +125,7 @@ A 3-sentence Morning Brew-style cultural roundup. Sharp, observational, punchy, 
 
 The one day the rules go out the window. This post should read like the thumbnail of a MrBeast video sounds: ALL CAPS, bold, breathless, and buried in emojis. If it feels like too much, it is not enough.
 
-**Fetch the latest videos from the MrBeast channel RSS feed** (no API key needed) and dedup against the last ~10 video IDs already posted:
+**Fetch the latest videos from the MrBeast channel RSS feed** (no API key needed) and skip every video ever posted:
 
 ```python
 import re, random, urllib.request, html as html_mod
@@ -144,10 +147,12 @@ for e in re.findall(r"<entry>(.*?)</entry>", feed_xml, re.DOTALL):
     views = int(views_m.group(1)) if views_m else None
     videos.append({"id": vid, "title": title, "published": published, "thumb": thumb, "description": description, "views": views})
 
-# Feed is newest-first. Dedup: skip anything posted in the last ~10 beast drops.
-recent_beast_ids = re.findall(r"\(beast\) ---\n([A-Za-z0-9_-]{11}) \|", log_text)[-10:]
-unseen = [v for v in videos if v["id"] not in set(recent_beast_ids)]
-video = unseen[0] if unseen else random.choice(videos)   # newest unseen video, else any
+# Feed is newest-first. Never repost a video.
+unseen = [v for v in videos if v["id"] not in log_text]
+if not unseen:
+    print("No unposted videos: do media instead")
+    raise SystemExit
+video = unseen[0]
 
 video_url = f"https://www.youtube.com/watch?v={video['id']}"
 
@@ -162,7 +167,7 @@ views_str = fmt_views(video["views"])
 print(video["title"], video_url, views_str)
 ```
 
-If the feed fetch fails or `videos` is empty, fall back to "word" instead.
+If it prints that there are no unposted videos, do "media" instead. If the feed fetch fails or `videos` is empty, fall back to "word" instead.
 
 **Write the hype text.** Base it on the real title (and the first line of the description for context). Rules:
 
@@ -227,8 +232,8 @@ Then run the line for today's section:
 ```bash
 python3 drop.py post word "[WORD]" /tmp/payload.json /tmp/body.txt
 python3 drop.py post gcs "[post_id]" /tmp/payload.json /tmp/body.txt
-python3 drop.py post media - /tmp/payload.json /tmp/body.txt
-python3 drop.py post beast - /tmp/payload.json /tmp/body.txt
+python3 drop.py post media "[STORY 1]; [STORY 2]; [STORY 3]" /tmp/payload.json /tmp/body.txt
+python3 drop.py post beast "[video id]" /tmp/payload.json /tmp/body.txt
 ```
 
 It reads `SLACK_WEBHOOK_URL` from the environment. If it prints `REPEAT` or says nothing was sent, fix the problem and run it again. If it prints a Slack HTTP status, the post is out: never run it again.

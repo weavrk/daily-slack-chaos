@@ -1,11 +1,15 @@
 """Checks, posts and logs the daily drop. slack-daily-log.txt is the only history.
+Nothing ever repeats, in any section, including sections added later.
 
-  python3 drop.py used word|gcs                 list everything already posted
-  python3 drop.py check word|gcs "<key>"        exit 1 if it was ever posted
+  python3 drop.py used <section>                list what was already posted
+  python3 drop.py check <section> "<key>"       exit 1 if it was ever posted
   python3 drop.py gcs                           find the newest unposted GCS photo
   python3 drop.py post <section> "<key>" payload.json body.txt [--dry-run]
 
-<key> is the word for "word", the Instagram post ID for "gcs", and "-" otherwise.
+<key> is what must never repeat:
+  word    the word
+  media   the stories, separated by ";" e.g. "Spotify Wrapped Audio Twin; Golden Globe nominations"
+  other   a unique ID (Instagram post ID, YouTube video ID, link...)
 "post" refuses repeats, sends to Slack once, then appends body.txt to the log.
 """
 import datetime
@@ -22,10 +26,12 @@ ENTRY = re.compile(r"^--- \[[\d-]+\] \((\w+)\) ---\n(.*?)(?=^--- \[|\Z)", re.M |
 
 def used(section):
     with open(LOG) as f:
-        bodies = [body for s, body in ENTRY.findall(f.read()) if s == section]
+        bodies = [body.strip() for s, body in ENTRY.findall(f.read()) if s == section]
     if section == "word":
         found = [re.search(r"Word of the Day:\s*([^*\n]+)", b) for b in bodies]
         return [m.group(1).strip() for m in found if m]
+    if section == "media":
+        return bodies
     return [b.split("|")[0].strip() for b in bodies]
 
 
@@ -38,8 +44,19 @@ def normalize(section, key):
     return "".join(re.sub(r"([a-z])\1$", r"\1", s) for s in stems)  # rotting -> rot
 
 
+def plain(text):
+    return " ".join(re.findall(r"\w+", re.sub(r"['’]", "", text.lower())))
+
+
 def is_used(section, key):
+    if section == "media":
+        # A story is used if its name appears anywhere in any past media post.
+        return any(f" {plain(key)} " in f" {plain(b)} " for b in used("media"))
     return normalize(section, key) in {normalize(section, k) for k in used(section)}
+
+
+def stories(key):
+    return [s.strip() for s in key.split(";") if s.strip()]
 
 
 def fetch(url):
@@ -75,15 +92,21 @@ def post(section, key, payload_path, body_path, dry_run):
         payload = json.load(f)
     with open(body_path) as f:
         body = f.read().strip()
-    if section in ("word", "gcs"):
-        if is_used(section, key):
-            sys.exit(f"REPEAT: {key} was already posted. Nothing sent. Pick another.")
-        # The log entry must carry the key, or the next run can't see it.
+    keys = stories(key) if section == "media" else [key.strip()]
+    if not keys or any(len(plain(k)) < 2 for k in keys):
+        sys.exit("A real key is required so this can't repeat later. Nothing sent.")
+    for k in keys:
+        if is_used(section, k):
+            sys.exit(f"REPEAT: {k} was already posted. Nothing sent. Pick another.")
+    # The log entry must carry the key, or the next run can't see it.
+    if section == "media":
+        body = f"{body}\nStories: {'; '.join(keys)}"
+    else:
         logged = f"Word of the Day: {key}" if section == "word" else f"{key} |"
         if not body.startswith(logged):
             sys.exit(f'body.txt must start with "{logged}". Nothing sent.')
-        if section == "word" and f"Word of the Day: {key}*" not in payload.get("text", ""):
-            sys.exit("The word in payload.json does not match the key. Nothing sent.")
+    if section == "word" and f"Word of the Day: {key}*" not in payload.get("text", ""):
+        sys.exit("The word in payload.json does not match the key. Nothing sent.")
     if dry_run:
         print("DRY RUN: checks passed, nothing sent or logged.")
         return
