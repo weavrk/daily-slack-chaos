@@ -17,15 +17,11 @@ with open("slack-daily-log.txt") as f:
 
 ## Step 1: Pick today's section
 
-```python
-import random, datetime
-today = datetime.date.today()
-random.seed(today.toordinal())
-# beast is 5%; the other sections split the rest evenly (19% each).
-sections = ["word", "gcs", "gns", "media", "tea"]
-section = "beast" if random.random() < 0.05 else random.choice(sections)
-print(f"Today's section: {section}")
+```bash
+python3 drop.py next
 ```
+
+Do the section it prints. The mix lives in `MIX` at the top of `drop.py`.
 
 ## Step 2: Generate the content
 

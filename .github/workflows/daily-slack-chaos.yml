@@ -9,7 +9,7 @@ on:
   workflow_dispatch:      # manual "Run workflow" button in the Actions tab
     inputs:
       section:
-        description: "Force a section (leave blank for the normal date-based random pick)"
+        description: "Force a section (leave blank for the normal rotation)"
         required: false
         default: ""
         type: choice
@@ -51,9 +51,9 @@ jobs:
             - Send and log ONLY through `python3 drop.py post ...`. It reads
               SLACK_WEBHOOK_URL from the environment. Do NOT print the URL.
             - Section override: if the environment variable FORCE_SECTION is set
-              to a non-empty value (`word`, `gcs`, `gns`, `media`, `tea`, or `beast`), SKIP the date-based
-              random pick in Step 1 and use that section directly. If FORCE_SECTION
-              is empty or unset, do the normal random pick. (For `gcs`, `gns` and `beast`,
+              to a non-empty value (`word`, `gcs`, `gns`, `media`, `tea`, or `beast`), SKIP the pick
+              in Step 1 and use that section directly. If FORCE_SECTION
+              is empty or unset, do the normal pick. (For `gcs`, `gns` and `beast`,
               the doc's own fallback to `word` on fetch failure still applies.)
             - Send EXACTLY ONE post. Print the HTTP status from Slack.
             - Do not commit anything — a later workflow step handles the commit.

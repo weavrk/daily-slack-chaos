@@ -1,6 +1,7 @@
 """Checks, posts and logs the daily drop. slack-daily-log.txt is the only history.
 Nothing ever repeats, in any section, including sections added later.
 
+  python3 drop.py next                          pick today's section
   python3 drop.py used <section>                list what was already posted
   python3 drop.py check <section> "<key>"       exit 1 if it was ever posted
   python3 drop.py gcs|gns                       find that account's newest unposted photo
@@ -17,11 +18,16 @@ import datetime
 import html
 import json
 import os
+import random
 import re
 import sys
 import urllib.request
 
 LOG = os.path.join(os.path.dirname(os.path.abspath(__file__)), "slack-daily-log.txt")
+# Share of posts per section, in percent. Must add up to 100.
+MIX = {"tea": 25, "media": 25, "word": 21, "gcs": 12, "gns": 12, "beast": 5}
+# Posts before this date don't count toward the mix. Set it to today when you change MIX.
+MIX_START = datetime.date(2026, 12, 17)
 # Sections made of stories. A story used in one can't run in the other.
 STORIES = ("media", "tea")
 # Instagram sections: account, and what a real caption on it looks like.
@@ -30,6 +36,24 @@ INSTAGRAM = {
     "gns": ("girlsnightstands", r"^good .* from .*$"),
 }
 ENTRY = re.compile(r"^--- \[[\d-]+\] \((\w+)\) ---\n(.*?)(?=^--- \[|\Z)", re.M | re.S)
+
+
+def next_section(today, history):
+    """MrBeast is a random surprise. Everything else goes to whichever section is furthest behind its share."""
+    if random.Random(today.toordinal()).random() < MIX["beast"] / 100:
+        return "beast"
+    shares = {s: share for s, share in MIX.items() if s != "beast"}
+    posts = [s for date, s in history if date >= MIX_START and s in shares][-100:]
+    behind = {s: share / sum(shares.values()) * (len(posts) + 1) - posts.count(s) for s, share in shares.items()}
+    if posts:
+        behind.pop(posts[-1])  # never the same section twice in a row
+    return max(behind, key=behind.get)
+
+
+def history():
+    with open(LOG) as f:
+        found = re.findall(r"^--- \[([\d-]+)\] \((\w+)\) ---$", f.read(), re.M)
+    return [(datetime.date.fromisoformat(d), s) for d, s in found]
 
 
 def used(section):
@@ -136,7 +160,9 @@ def post(section, key, payload_path, body_path, dry_run):
 
 if __name__ == "__main__":
     args = [a for a in sys.argv[1:] if a != "--dry-run"]
-    if len(args) == 2 and args[0] == "used":
+    if args == ["next"]:
+        print(next_section(datetime.date.today(), history()))
+    elif len(args) == 2 and args[0] == "used":
         print("\n".join(used(args[1])))
     elif len(args) == 1 and args[0] in INSTAGRAM:
         found = find_photo(args[0])
