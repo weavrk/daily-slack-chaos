@@ -3,7 +3,7 @@ Nothing ever repeats, in any section, including sections added later.
 
   python3 drop.py used <section>                list what was already posted
   python3 drop.py check <section> "<key>"       exit 1 if it was ever posted
-  python3 drop.py gcs                           find the newest unposted GCS photo
+  python3 drop.py gcs|gns                       find that account's newest unposted photo
   python3 drop.py post <section> "<key>" payload.json body.txt [--dry-run]
 
 <key> is what must never repeat:
@@ -21,6 +21,11 @@ import sys
 import urllib.request
 
 LOG = os.path.join(os.path.dirname(os.path.abspath(__file__)), "slack-daily-log.txt")
+# Instagram sections: account, and what a real caption on it looks like.
+INSTAGRAM = {
+    "gcs": ("girlscarryingshit", r"^.*carrying shit:.*$"),
+    "gns": ("girlsnightstands", r"^good .* from .*$"),
+}
 ENTRY = re.compile(r"^--- \[[\d-]+\] \((\w+)\) ---\n(.*?)(?=^--- \[|\Z)", re.M | re.S)
 
 
@@ -65,23 +70,25 @@ def fetch(url):
         return r.read().decode(errors="ignore")
 
 
-def find_gcs():
-    """Newest post on @girlscarryingshit that isn't in the log, straight from Instagram."""
-    page = fetch("https://www.instagram.com/girlscarryingshit/embed/")
+def find_photo(section):
+    """Newest post on the account that isn't in the log, straight from Instagram."""
+    account, caption_pattern = INSTAGRAM[section]
+    page = fetch(f"https://www.instagram.com/{account}/embed/")
     ids = dict.fromkeys(re.findall(r"(?:shortcode\W{1,8}|/(?:p|reel)\\*/)([A-Za-z0-9_-]{11})", page))
     for post_id in ids:
-        if is_used("gcs", post_id):
+        if is_used(section, post_id):
             continue
         page = fetch(f"https://www.instagram.com/p/{post_id}/embed/captioned/")
-        image = re.search(r'https://[^"]+t51\.82787[^"]+\.jpg[^"]*', page)
+        tag = re.search(r'<img[^>]*class="EmbeddedMediaImage"[^>]*>', page)
+        image = re.search(r'src="([^"]+)"', tag.group(0)) if tag else None
         block = re.search(r'<div class="Caption">(.*?)<div class="CaptionComments"', page, re.S)
         text = html.unescape(re.sub(r"<[^>]+>", "\n", block.group(1))) if block else ""
         # Extra carousel slides have no caption, so this also skips those.
-        caption = re.search(r"^.*carrying shit:.*$", text, re.M)
+        caption = re.search(caption_pattern, text, re.M | re.I)
         if image and caption:
             return {
                 "post_id": post_id,
-                "image_url": html.unescape(image.group(0)),
+                "image_url": html.unescape(image.group(1)),
                 "caption": caption.group(0).strip(),
             }
     return None
@@ -126,10 +133,10 @@ if __name__ == "__main__":
     args = [a for a in sys.argv[1:] if a != "--dry-run"]
     if len(args) == 2 and args[0] == "used":
         print("\n".join(used(args[1])))
-    elif args == ["gcs"]:
-        found = find_gcs()
+    elif len(args) == 1 and args[0] in INSTAGRAM:
+        found = find_photo(args[0])
         if not found:
-            sys.exit("No unposted GCS photo found.")
+            sys.exit("No unposted photo found.")
         print(json.dumps(found, indent=2, ensure_ascii=False))
     elif len(args) == 3 and args[0] == "check":
         if is_used(args[1], args[2]):

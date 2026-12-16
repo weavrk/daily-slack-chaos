@@ -1,4 +1,4 @@
-You post ONE daily drop to Slack — one of four sections: Word of the Day, Girls Carrying Shit, In the Media, or MrBeast Drop. Tone is friendly and clear. Use plain English in captions. Do NOT use Gen Z slang, emoji spam, "bestie", "💀", "fr fr", "no cap", etc. A single well-placed emoji is fine; a wall of them is not.
+You post ONE daily drop to Slack — one of five sections: Word of the Day, Girls Carrying Shit, Girls Nightstands, In the Media, or MrBeast Drop. Tone is friendly and clear. Use plain English in captions. Do NOT use Gen Z slang, emoji spam, "bestie", "💀", "fr fr", "no cap", etc. A single well-placed emoji is fine; a wall of them is not.
 
 **The one exception is MrBeast Drop.** That section is deliberately over the top — ALL CAPS, emoji walls, maximum hype. The no-emoji-spam rule does not apply there (and only there).
 
@@ -21,8 +21,9 @@ with open("slack-daily-log.txt") as f:
 import random, datetime
 today = datetime.date.today()
 random.seed(today.toordinal())
-# 3 slots each for word/gcs/media, 1 slot for beast (~1 in 10 days).
-section = random.choice(["word", "gcs", "media", "word", "gcs", "media", "word", "gcs", "media", "beast"])
+# beast is 5%; the other sections split the rest evenly (23.75% each).
+sections = ["word", "gcs", "gns", "media"]
+section = "beast" if random.random() < 0.05 else random.choice(sections)
 print(f"Today's section: {section}")
 ```
 
@@ -71,6 +72,29 @@ It prints `post_id`, `image_url` and `caption`. Use all three exactly as given. 
   "blocks": [
     {"type": "image", "image_url": "IMAGE_URL", "alt_text": "girls carrying shit"},
     {"type": "context", "elements": [{"type": "mrkdwn", "text": "_CAPTION_ | 📸 @girlscarryingshit"}]}
+  ]
+}
+```
+
+---
+
+### If "gns" — Girls Nightstands:
+
+Get the newest photo from @girlsnightstands that has never been posted:
+
+```bash
+python3 drop.py gns
+```
+
+It prints `post_id`, `image_url` and `caption`. Use all three exactly as given. If it fails or finds nothing, fall back to "word" instead.
+
+```json
+{
+  "username": "internet",
+  "icon_emoji": ":nail_care:",
+  "blocks": [
+    {"type": "image", "image_url": "IMAGE_URL", "alt_text": "girls nightstands"},
+    {"type": "context", "elements": [{"type": "mrkdwn", "text": "_CAPTION_ | 📸 @girlsnightstands"}]}
   ]
 }
 ```
@@ -218,12 +242,12 @@ Write two files to `/tmp`, then let `drop.py` do the sending and logging. Do NOT
 `/tmp/payload.json` (use `json.dumps()`), always with `"username": "internet"` and `"icon_emoji": ":nail_care:"`:
 
 - word / media: `{"username": "internet", "icon_emoji": ":nail_care:", "text": message}`
-- gcs / beast: `{"username": "internet", "icon_emoji": ":nail_care:", "blocks": [...]}`
+- gcs / gns / beast: `{"username": "internet", "icon_emoji": ":nail_care:", "blocks": [...]}`
 
 `/tmp/body.txt`, the log entry:
 
 - word: first line `Word of the Day: [WORD]`, then the full message
-- gcs: `[post_id] | [image_url] | [caption]`
+- gcs / gns: `[post_id] | [image_url] | [caption]`
 - media: the full 3-sentence message
 - beast: `[video id] | [video_url] | [title] | [views_str] views`
 
@@ -232,6 +256,7 @@ Then run the line for today's section:
 ```bash
 python3 drop.py post word "[WORD]" /tmp/payload.json /tmp/body.txt
 python3 drop.py post gcs "[post_id]" /tmp/payload.json /tmp/body.txt
+python3 drop.py post gns "[post_id]" /tmp/payload.json /tmp/body.txt
 python3 drop.py post media "[STORY 1]; [STORY 2]; [STORY 3]" /tmp/payload.json /tmp/body.txt
 python3 drop.py post beast "[video id]" /tmp/payload.json /tmp/body.txt
 ```
