@@ -10,6 +10,8 @@ import html
 import random
 import re
 import sys
+import time
+import urllib.error
 import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 
@@ -23,6 +25,7 @@ NICKNAMES = {
 # Titles that are also everyday phrases, so the network has to be mentioned too.
 EVERYDAY = ["The Valley", "In the City", "Perfect Match", "Love Village", "Badly in Love", "Too Hot to Handle", "Sister Wives"]
 CONTENT_FARMS = r"readers ?fusion|digital boom|el-balad|demokratis|newsbreak|bollywoodshaadis|meaww|howl\.link|soap dirt|culturecues"
+FAILED = []  # searches that never got an answer
 GOSSIP_FEEDS = {
     "Reality Blurb": "https://www.realityblurb.com/feed/",
     "Page Six Bravo": "https://pagesix.com/tag/bravo/feed/",
@@ -64,7 +67,17 @@ def items(source, xml):
 
 def google(query, days):
     url = "https://news.google.com/rss/search?" + urllib.parse.urlencode({"q": f"{query} when:{days}d", "hl": "en-US", "gl": "US", "ceid": "US:en"})
-    return list(items("Google News", safe_fetch(url)))
+    for wait in (1, 20, 45, 90):  # Google blocks fast searching for a little while
+        time.sleep(wait)
+        try:
+            return list(items("Google News", fetch(url)))
+        except urllib.error.HTTPError as e:
+            if e.code not in (429, 503):
+                break
+        except OSError:
+            pass
+    FAILED.append(query)
+    return []
 
 
 def any_of(names):
@@ -137,7 +150,7 @@ def stories():
     print("\n== GOSSIP SITES (mostly Bravo)")
     show_fresh([s for source, url in GOSSIP_FEEDS.items() for s in items(source, safe_fetch(url))], 25)
 
-    with ThreadPoolExecutor(6) as pool:
+    with ThreadPoolExecutor(3) as pool:
         results = list(pool.map(search_show, rows))
     quiet = []
     for row, (gossip, new) in zip(rows, results):
@@ -145,6 +158,8 @@ def stories():
         if not show_fresh(gossip, 4) + show_fresh(new, 2):
             quiet.append(row["show"])
     print(f"\nSearched {len(rows)} shows. Nothing new for: {', '.join(quiet) or 'none'}")
+    if FAILED:
+        print(f"WARNING: {len(FAILED)} searches failed, so some shows may be missing news.")
 
 
 def read(url):
