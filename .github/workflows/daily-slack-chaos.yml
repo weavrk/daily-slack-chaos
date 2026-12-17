@@ -13,7 +13,7 @@ on:
         required: false
         default: ""
         type: choice
-        options: ["", "word", "gcs", "gns", "media", "tea", "beast"]
+        options: ["", "word", "gcs", "gns", "media", "tea", "stars", "odd", "history", "beast"]
 
 permissions:
   contents: write   # needed to commit the dedup log back to the repo
@@ -51,7 +51,7 @@ jobs:
             - Send and log ONLY through `python3 drop.py post ...`. It reads
               SLACK_WEBHOOK_URL from the environment. Do NOT print the URL.
             - Section override: if the environment variable FORCE_SECTION is set
-              to a non-empty value (`word`, `gcs`, `gns`, `media`, `tea`, or `beast`), SKIP the pick
+              to a non-empty value (`word`, `gcs`, `gns`, `media`, `tea`, `stars`, `odd`, `history`, or `beast`), SKIP the pick
               in Step 1 and use that section directly. If FORCE_SECTION
               is empty or unset, do the normal pick. (For `gcs`, `gns` and `beast`,
               the doc's own fallback to `word` on fetch failure still applies.)

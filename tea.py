@@ -28,8 +28,6 @@ CONTENT_FARMS = r"readers ?fusion|digital boom|el-balad|demokratis|newsbreak|bol
 FAILED = []  # searches that never got an answer
 GOSSIP_FEEDS = {
     "Reality Blurb": "https://www.realityblurb.com/feed/",
-    "Page Six Bravo": "https://pagesix.com/tag/bravo/feed/",
-    "Page Six Housewives": "https://pagesix.com/tag/real-housewives/feed/",
 }
 DRAMA = ["slams", "feud", "shade", "claps back", "split", "backlash", "fans", "drama", "reunion", "dating", "calls out"]
 NEW_SEASON = ["trailer", "premiere date", "new season", "casting", "joins cast"]

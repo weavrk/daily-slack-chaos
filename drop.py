@@ -10,7 +10,9 @@ Nothing ever repeats, in any section, including sections added later.
 <key> is what must never repeat:
   word    the word
   media   the stories, separated by ";" e.g. "Spotify Wrapped Audio Twin; Golden Globe nominations"
-  tea     the article link and the story, separated by ";"
+  tea/odd the article link and the story, separated by ";"
+  stars   today's date, e.g. 2026-12-17
+  history the date it happened, e.g. 1989-12-17
   other   a unique ID (Instagram post ID, YouTube video ID, link...)
 "post" refuses repeats, sends to Slack once, then appends body.txt to the log.
 """
@@ -22,14 +24,17 @@ import random
 import re
 import sys
 import urllib.request
+import zoneinfo
 
 LOG = os.path.join(os.path.dirname(os.path.abspath(__file__)), "slack-daily-log.txt")
 # Share of posts per section, in percent. Must add up to 100.
-MIX = {"tea": 25, "media": 25, "word": 21, "gcs": 12, "gns": 12, "beast": 5}
+MIX = {
+    "stars": 20, "tea": 15, "media": 11, "history": 11, "word": 11, "odd": 11, "gcs": 8, "gns": 8, "beast": 5,
+}
 # Posts before this date don't count toward the mix. Set it to today when you change MIX.
 MIX_START = datetime.date(2026, 12, 17)
-# Sections made of stories. A story used in one can't run in the other.
-STORIES = ("media", "tea")
+# Sections made of stories. A story used in one can't run in the others.
+STORIES = ("media", "tea", "odd")
 # Instagram sections: account, and what a real caption on it looks like.
 INSTAGRAM = {
     "gcs": ("girlscarryingshit", r"^.*carrying shit:.*$"),
@@ -38,9 +43,14 @@ INSTAGRAM = {
 ENTRY = re.compile(r"^--- \[[\d-]+\] \((\w+)\) ---\n(.*?)(?=^--- \[|\Z)", re.M | re.S)
 
 
-def next_section(today, history):
+def today():
+    """Eastern time, because GitHub's clock is already on tomorrow in the evening."""
+    return datetime.datetime.now(zoneinfo.ZoneInfo("America/New_York")).date()
+
+
+def next_section(day, history):
     """MrBeast is a random surprise. Everything else goes to whichever section is furthest behind its share."""
-    if random.Random(today.toordinal()).random() < MIX["beast"] / 100:
+    if random.Random(day.toordinal()).random() < MIX["beast"] / 100:
         return "beast"
     shares = {s: share for s, share in MIX.items() if s != "beast"}
     posts = [s for date, s in history if date >= MIX_START and s in shares][-100:]
@@ -132,8 +142,10 @@ def post(section, key, payload_path, body_path, dry_run):
     for k in keys:
         if is_used(section, k):
             sys.exit(f"REPEAT: {k} was already posted. Nothing sent. Pick another.")
+    if section == "history" and not re.fullmatch(rf"(19|20)\d\d-{today():%m-%d}", key):
+        sys.exit(f"The key must be a past year plus today's date, like 2009-{today():%m-%d}. Nothing sent.")
     # The log entry must carry the key, or the next run can't see it.
-    if section == "tea" and (len(keys) < 2 or not keys[0].startswith("http")):
+    if section in ("tea", "odd") and (len(keys) < 2 or not keys[0].startswith("http")):
         sys.exit('The key must be "<link>; <story>". Nothing sent.')
     if section in STORIES:
         body = f"{body}\nStories: {'; '.join(keys)}"
@@ -154,14 +166,14 @@ def post(section, key, payload_path, body_path, dry_run):
     with urllib.request.urlopen(req, timeout=15) as r:
         print(f"Slack HTTP status: {r.status}")
     with open(LOG, "a") as f:
-        f.write(f"--- [{datetime.date.today().isoformat()}] ({section}) ---\n{body}\n\n")
+        f.write(f"--- [{today().isoformat()}] ({section}) ---\n{body}\n\n")
     print("Logged.")
 
 
 if __name__ == "__main__":
     args = [a for a in sys.argv[1:] if a != "--dry-run"]
     if args == ["next"]:
-        print(next_section(datetime.date.today(), history()))
+        print(next_section(today(), history()))
     elif len(args) == 2 and args[0] == "used":
         print("\n".join(used(args[1])))
     elif len(args) == 1 and args[0] in INSTAGRAM:
