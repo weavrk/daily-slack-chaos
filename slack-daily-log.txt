@@ -787,3 +787,9 @@ _The Lord of the Rings: The Fellowship of the Ring_ opened in U.S. theaters, kic
 *Did you see it in theaters, and which of the three did you rewatch the most?*
 <https://en.wikipedia.org/wiki/The_Lord_of_the_Rings:_The_Fellowship_of_the_Ring|Read more>
 
+--- [2026-12-20] (word) ---
+Word of the Day: Vibe coding
+*📚 Word of the Day: Vibe coding*
+_/vaɪb ˈkoʊdɪŋ/_ — Building software by describing what you want to an AI tool in plain language and accepting the code it writes, often without reading every line.
+"Our intern vibe coded the whole dashboard over lunch, so now we just need someone to figure out how it works."
+
